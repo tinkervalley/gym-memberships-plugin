@@ -2,15 +2,15 @@
 
 defined( 'ABSPATH' ) || exit;
 
-/** WordPress/Bricks post query arguments for the ordered type loop. */
-function gym_type_query_args() {
-	return [
-		'post_type'      => GYM_TYPE,
-		'post_status'    => 'publish',
-		'posts_per_page' => -1,
-		'orderby'        => [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ],
-		'no_found_rows'  => true,
-	];
+function gym_type_terms() {
+	$terms = get_terms( [
+		'taxonomy'   => GYM_TYPE,
+		'hide_empty' => false,
+		'meta_key'   => 'gym_order',
+		'orderby'    => 'meta_value_num',
+		'order'      => 'ASC',
+	] );
+	return is_wp_error( $terms ) ? [] : $terms;
 }
 
 function gym_selected_audience() {
@@ -21,8 +21,13 @@ function gym_selected_audience() {
 }
 
 /** An empty list means the type does not participate in audience filtering. */
+function gym_membership_type_id( $post_id ) {
+	$ids = wp_get_object_terms( $post_id, GYM_TYPE, [ 'fields' => 'ids' ] );
+	return is_wp_error( $ids ) || ! $ids ? 0 : (int) $ids[0];
+}
+
 function gym_type_audience_ids( $type_id ) {
-	$ids = get_post_meta( $type_id, 'gym_audiences', true );
+	$ids = get_term_meta( $type_id, 'gym_audiences', true );
 	if ( ! is_array( $ids ) ) {
 		return [];
 	}
@@ -35,56 +40,73 @@ function gym_offer_query_args( $type_id ) {
 		'post_status'    => 'publish',
 		'posts_per_page' => -1,
 		'orderby'        => [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ],
-		'meta_query'     => [ [ 'key' => 'gym_type_id', 'value' => absint( $type_id ), 'type' => 'NUMERIC' ] ],
+		'tax_query'      => [ [
+			'taxonomy'         => GYM_TYPE,
+			'field'            => 'term_id',
+			'terms'            => [ absint( $type_id ) ],
+			'include_children' => false,
+		] ],
 		'no_found_rows'  => true,
 	];
 	if ( ! $type_id ) {
 		$args['post__in'] = [ 0 ];
+		unset( $args['tax_query'] );
 		return $args;
 	}
 
-	$term = gym_selected_audience();
-	if ( $term && in_array( (int) $term->term_id, gym_type_audience_ids( $type_id ), true ) ) {
-		$args['tax_query'] = [ [
+	$audience = gym_selected_audience();
+	if ( $audience && in_array( (int) $audience->term_id, gym_type_audience_ids( $type_id ), true ) ) {
+		$args['tax_query'][] = [
 			'taxonomy'         => GYM_AUDIENCE,
 			'field'            => 'term_id',
-			'terms'            => [ $term->term_id ],
+			'terms'            => [ (int) $audience->term_id ],
 			'include_children' => false,
-		] ];
+		];
+		$args['tax_query']['relation'] = 'AND';
 	}
+	return $args;
+}
+
+add_filter( 'bricks/terms/query_vars', 'gym_bricks_term_query', 10, 2 );
+function gym_bricks_term_query( $args, $settings ) {
+	$taxonomy = $args['taxonomy'] ?? '';
+	$taxonomies = array_values( (array) $taxonomy );
+	if ( [ GYM_TYPE ] !== $taxonomies && GYM_TYPE !== $taxonomy ) {
+		return $args;
+	}
+	$args['meta_key'] = 'gym_order';
+	$args['orderby'] = 'meta_value_num';
+	$args['order'] = 'ASC';
 	return $args;
 }
 
 add_filter( 'bricks/posts/query_vars', 'gym_bricks_post_query', 10, 2 );
 function gym_bricks_post_query( $args, $settings ) {
 	$types = array_values( (array) ( $args['post_type'] ?? [] ) );
-	if ( [ GYM_TYPE ] === $types ) {
-		$args['orderby'] = gym_type_query_args()['orderby'];
-	}
 	if ( [ GYM_MEMBERSHIP ] !== $types ) {
 		return $args;
 	}
+	$args['orderby'] = [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ];
 
 	$parent = class_exists( '\Bricks\Query' ) && is_callable( [ '\Bricks\Query', 'get_loop_object' ] )
 		? \Bricks\Query::get_loop_object()
 		: null;
-	if ( ! $parent instanceof WP_Post || GYM_TYPE !== $parent->post_type ) {
-		$parent = get_post();
-	}
-	if ( ! $parent instanceof WP_Post || GYM_TYPE !== $parent->post_type ) {
+	if ( ! $parent instanceof WP_Term || GYM_TYPE !== $parent->taxonomy ) {
 		return $args;
 	}
-
-	$nested = gym_offer_query_args( $parent->ID );
-	foreach ( [ 'meta_query', 'tax_query' ] as $key ) {
-		if ( isset( $nested[ $key ] ) ) {
-			$args[ $key ] = ! empty( $args[ $key ] )
-				? [ 'relation' => 'AND', $args[ $key ], $nested[ $key ] ]
-				: $nested[ $key ];
-		}
+	$audience = gym_selected_audience();
+	if ( ! $audience || ! in_array( (int) $audience->term_id, gym_type_audience_ids( $parent->term_id ), true ) ) {
+		return $args;
 	}
-	$args['orderby'] = $nested['orderby'];
-	$args['bricks_force_run'] = true;
+	$audience_query = [
+		'taxonomy'         => GYM_AUDIENCE,
+		'field'            => 'term_id',
+		'terms'            => [ (int) $audience->term_id ],
+		'include_children' => false,
+	];
+	$args['tax_query'] = ! empty( $args['tax_query'] )
+		? [ 'relation' => 'AND', $args['tax_query'], $audience_query ]
+		: [ $audience_query ];
 	return $args;
 }
 
@@ -95,7 +117,7 @@ function gym_membership_rate( $post_id ) {
 		'linked_post' => absint( get_post_meta( $post_id, 'gym_linked_post', true ) ),
 	];
 	$term = gym_selected_audience();
-	$type_id = absint( get_post_meta( $post_id, 'gym_type_id', true ) );
+	$type_id = gym_membership_type_id( $post_id );
 	$rates = get_post_meta( $post_id, 'gym_rates', true );
 	if ( $term && is_array( $rates ) && isset( $rates[ $term->term_id ] )
 		&& in_array( (int) $term->term_id, gym_type_audience_ids( $type_id ), true )
@@ -112,7 +134,7 @@ function gym_membership_rate( $post_id ) {
 }
 
 function gym_type_features( $type_id ) {
-	$rows = get_post_meta( $type_id, 'gym_features', true );
+	$rows = get_term_meta( $type_id, 'gym_features', true );
 	if ( ! is_array( $rows ) ) {
 		return [];
 	}
@@ -173,16 +195,27 @@ function gym_run_features_query( $results, $query ) {
 	if ( GYM_FEATURES_QUERY !== $object_type ) {
 		return $results;
 	}
-	$type = gym_bricks_context_post();
-	if ( ! $type || GYM_TYPE !== $type->post_type ) {
+	$type = gym_bricks_type_term();
+	if ( ! $type ) {
 		return [];
 	}
 	$features = [];
-	foreach ( gym_type_features( $type->ID ) as $feature ) {
+	foreach ( gym_type_features( $type->term_id ) as $feature ) {
 		$feature['_gym'] = 'feature';
 		$features[] = $feature;
 	}
 	return $features;
+}
+
+function gym_bricks_type_term() {
+	if ( class_exists( '\Bricks\Query' ) && is_callable( [ '\Bricks\Query', 'get_loop_object' ] ) ) {
+		$object = \Bricks\Query::get_loop_object();
+		if ( $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ) {
+			return $object;
+		}
+	}
+	$object = get_queried_object();
+	return $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ? $object : null;
 }
 
 function gym_loop_feature_value( $key ) {
@@ -247,15 +280,29 @@ function gym_render_bricks_content( $content, $post, $context = 'text' ) {
 	}, $content );
 }
 
+function gym_type_from_attribute( $value ) {
+	if ( is_numeric( $value ) && (int) $value ) {
+		$term = get_term( (int) $value, GYM_TYPE );
+		return $term instanceof WP_Term ? $term : null;
+	}
+	if ( is_string( $value ) && '' !== $value ) {
+		$term = get_term_by( 'slug', sanitize_title( $value ), GYM_TYPE );
+		return $term instanceof WP_Term ? $term : null;
+	}
+	return null;
+}
+
 add_shortcode( 'gym_audience_filter', 'gym_render_audience_filter' );
 function gym_render_audience_filter( $attributes ) {
-	$attributes = shortcode_atts( [ 'type' => 0 ], $attributes, 'gym_audience_filter' );
-	$type_id = absint( $attributes['type'] );
-	if ( ! $type_id && GYM_TYPE === get_post_type() ) {
-		$type_id = get_the_ID();
+	$attributes = shortcode_atts( [ 'type' => '' ], $attributes, 'gym_audience_filter' );
+	$type = gym_type_from_attribute( $attributes['type'] );
+	if ( ! $type ) {
+		$type = gym_bricks_type_term();
 	}
-
-	$type_ids = $type_id ? [ $type_id ] : get_posts( array_merge( gym_type_query_args(), [ 'fields' => 'ids' ] ) );
+	$types = $type ? [ $type ] : gym_type_terms();
+	$type_ids = array_map( static function ( $term ) {
+		return (int) $term->term_id;
+	}, $types );
 	$audience_ids = [];
 	foreach ( $type_ids as $id ) {
 		$audience_ids = array_merge( $audience_ids, gym_type_audience_ids( $id ) );

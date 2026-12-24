@@ -1,7 +1,7 @@
 === Gym Memberships ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 
 Manage membership types, features, offers, and audience pricing. Link each offer to an existing post and query that post in Bricks.
 
@@ -10,12 +10,11 @@ Manage membership types, features, offers, and audience pricing. Link each offer
 1. Upload and activate the ZIP in WordPress.
 2. In Memberships > Audiences add the filters you need, such as Adult, Student,
    Senior, Active Member, and Non-member.
-3. In Memberships > Membership Types add Gym, Studio, and Passes. Enter a
-   title and description using the standard title field and editor. Add a
-   feature for each included item, with its own title and description. Set
-   Order, such as 10, 20, and 30. Choose which audience
-   filters apply to each type. Leave the list empty for types with general
-   pricing.
+3. In Memberships > Membership Types add Gym, Studio, and Passes. The name
+   and description are the term name and description. Add a feature for each
+   included item, with its own title and description. Set Order, such as
+   10, 20, and 30. Choose which audience filters apply to each type. Leave
+   the list empty for types with general pricing.
 4. Add a Membership and choose its type. The native title and editor supply
    the title and description. Membership Details holds Eyebrow, Badge Text,
    Button Text, Price, Order, and Linked Post. A price is display text such
@@ -30,15 +29,15 @@ Eligibility and checkout are validated by your checkout provider.
 
 == Bricks ==
 
-Use a native Posts Query Loop for Membership Types (gym_type). Use {post_title}
-and {post_content} for each heading and description. Set Posts per page high
-enough to include every type. Types are ordered by the Order field, then
-title and post ID. Negative and zero order values are supported.
+Use a Terms query loop for the Membership Types taxonomy (gym_type). Use
+{term_name} and {term_description}. The plugin orders that loop by the Order
+field. Negative and zero order values are supported.
 
-Inside that loop, add a native Posts Query Loop for Memberships
-(gym_membership). Select only that post type. The plugin scopes it to the
-outer Membership Type and applies each membership's Order field.
-Use {post_title} and {post_content}, plus these Gym Memberships dynamic data tags.
+Inside that loop, add a Posts query loop for Memberships (gym_membership).
+Filter it by the Membership Types taxonomy and set the term to {term_id}, so
+the nested query uses the current type. Memberships are ordered by their
+Order field. Use {post_title} and {post_content}, plus these Gym Memberships
+dynamic data tags.
 Every tag is listed in the builder under the Gym Memberships group:
 
 * {gym_eyebrow}
@@ -51,7 +50,7 @@ Every tag is listed in the builder under the Gym Memberships group:
 one is set. To show fields from the linked post, add a nested Posts query in
 Bricks and include {gym_linked_post_id}. This plugin stores that ID only.
 
-Inside the Membership Types loop, add a Query Loop and set its query type to
+Inside the Membership Types term loop, add a Query Loop and set its query type to
 Membership type features. Inside that loop use:
 
 * {gym_feature_title}
@@ -65,19 +64,17 @@ For a grouped page, add a Bricks Shortcode element above the outer loop with
 parameter. It filters types configured for the selected audience and uses
 the matching price and linked-post ID. Types without that filter
 continue to show their regular offers. Optional [gym_audience_filter type="123"]
-limits the choices to that type.
+limits the choices to that type. The value can be a type slug, such as gym,
+or a term ID.
 
 For a standalone Posts loop, Bricks' native Filter - Select, Filter - Radio,
-and Filter - Checkbox can use the Audiences taxonomy (gym_audience). These
-filters narrow the query results. Use the provided shortcode for the grouped
-page and audience-specific rate switching. Bricks' native AJAX filters have
-limitations on nested query targets.
+and Filter - Checkbox can use the Audiences taxonomy (gym_audience) or the
+Membership Types taxonomy (gym_type). These filters narrow the query results.
+Use the provided shortcode for the grouped page and audience-specific rate
+switching. Bricks' native AJAX filters have limitations on nested query targets.
 
-For custom integrations, gym_type_query_args() and
-gym_offer_query_args( $type_id ) return complete WP_Query argument arrays.
-These can also be returned from the Bricks PHP Query Editor where enabled,
-for example if a custom template does not expose the outer post as the loop
-object. Pass the ID of the Membership Type explicitly in that case.
+For custom integrations, gym_offer_query_args( $type_term_id ) returns a
+complete WP_Query argument array for one membership type. Pass the Membership
+Type term ID.
 
-The plugin stores content and links to posts maintained by other plugins.
-It stores content and post IDs. It does not create checkout sessions.
+The plugin stores content and post IDs. It does not create checkout sessions.

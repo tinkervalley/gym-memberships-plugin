@@ -3,12 +3,13 @@
 defined( 'ABSPATH' ) || exit;
 
 add_filter( 'use_block_editor_for_post_type', static function ( $enabled, $post_type ) {
-	return in_array( $post_type, [ GYM_TYPE, GYM_MEMBERSHIP ], true ) ? false : $enabled;
+	return GYM_MEMBERSHIP === $post_type ? false : $enabled;
 }, 10, 2 );
 
-add_action( 'add_meta_boxes_' . GYM_TYPE, static function () {
-	add_meta_box( 'gym-type-options', 'Type options', 'gym_render_type_box', GYM_TYPE, 'normal', 'high' );
-} );
+add_action( GYM_TYPE . '_add_form_fields', 'gym_render_type_add_fields' );
+add_action( GYM_TYPE . '_edit_form_fields', 'gym_render_type_edit_fields' );
+add_action( 'created_' . GYM_TYPE, 'gym_save_type_term' );
+add_action( 'edited_' . GYM_TYPE, 'gym_save_type_term' );
 add_action( 'add_meta_boxes_' . GYM_MEMBERSHIP, static function () {
 	add_meta_box( 'gym-offer-options', 'Membership details', 'gym_render_membership_box', GYM_MEMBERSHIP, 'normal', 'high' );
 } );
@@ -29,8 +30,8 @@ add_action( 'manage_' . GYM_MEMBERSHIP . '_posts_custom_column', static function
 		echo esc_html( get_post_field( 'menu_order', $post_id ) );
 	}
 	if ( 'gym_type' === $column ) {
-		$type_id = absint( get_post_meta( $post_id, 'gym_type_id', true ) );
-		echo $type_id && GYM_TYPE === get_post_type( $type_id ) ? esc_html( get_the_title( $type_id ) ) : '&mdash;';
+		$types = get_the_terms( $post_id, GYM_TYPE );
+		echo $types && ! is_wp_error( $types ) ? esc_html( $types[0]->name ) : '&mdash;';
 	}
 	if ( 'gym_price' === $column ) {
 		$price = get_post_meta( $post_id, 'gym_price', true );
@@ -38,22 +39,21 @@ add_action( 'manage_' . GYM_MEMBERSHIP . '_posts_custom_column', static function
 	}
 }, 10, 2 );
 
-add_filter( 'manage_' . GYM_TYPE . '_posts_columns', static function ( $columns ) {
+add_filter( 'manage_edit-' . GYM_TYPE . '_columns', static function ( $columns ) {
 	return array_slice( $columns, 0, 2, true ) + [ 'gym_order' => 'Order' ] + $columns;
 } );
-add_filter( 'manage_edit-' . GYM_TYPE . '_sortable_columns', static function ( $columns ) {
-	$columns['gym_order'] = 'menu_order';
-	return $columns;
-} );
-add_action( 'manage_' . GYM_TYPE . '_posts_custom_column', static function ( $column, $post_id ) {
+add_filter( 'manage_' . GYM_TYPE . '_custom_column', static function ( $content, $column, $term_id ) {
 	if ( 'gym_order' === $column ) {
-		echo esc_html( get_post_field( 'menu_order', $post_id ) );
+		return esc_html( (string) get_term_meta( $term_id, 'gym_order', true ) );
 	}
-}, 10, 2 );
+	return $content;
+}, 10, 3 );
 
 add_action( 'admin_enqueue_scripts', static function () {
 	$screen = get_current_screen();
-	if ( ! $screen || 'post' !== $screen->base || ! in_array( $screen->post_type, [ GYM_TYPE, GYM_MEMBERSHIP ], true ) ) {
+	$is_type = $screen && GYM_TYPE === $screen->taxonomy && in_array( $screen->base, [ 'edit-tags', 'term' ], true );
+	$is_membership = $screen && 'post' === $screen->base && GYM_MEMBERSHIP === $screen->post_type;
+	if ( ! $is_type && ! $is_membership ) {
 		return;
 	}
 	wp_enqueue_style( 'gym-admin', plugins_url( 'assets/admin.css', __FILE__ ), [], GYM_VERSION );
@@ -71,28 +71,58 @@ function gym_audience_terms() {
 	return is_wp_error( $terms ) ? [] : $terms;
 }
 
-function gym_render_type_box( $post ) {
-	wp_nonce_field( 'gym-save-membership', 'gym_nonce' );
-	$terms = gym_audience_terms();
-	$allowed = gym_type_audience_ids( $post->ID );
+function gym_render_type_fields( $term ) {
+	$is_term = $term instanceof WP_Term;
+	$audiences = gym_audience_terms();
+	$allowed = $is_term ? gym_type_audience_ids( $term->term_id ) : [];
+	$order = $is_term ? (int) get_term_meta( $term->term_id, 'gym_order', true ) : 0;
+	wp_nonce_field( 'gym-save-type', 'gym_nonce' );
 	?>
-	<input type="hidden" name="gym[type_options]" value="1">
-	<p>Use the main editor for the description. Lower order numbers appear first.</p>
-	<?php gym_render_order_field( $post ); ?>
-	<?php gym_render_features( gym_type_features( $post->ID ) ); ?>
-	<fieldset>
-		<legend><strong>Audience filters</strong></legend>
-		<p class="description">Choose the audiences this type can filter by. Leave all unchecked for a type with no audience filters.</p>
-		<?php if ( ! $terms ) : ?>
-			<p><a href="<?php echo esc_url( admin_url( 'edit-tags.php?taxonomy=' . GYM_AUDIENCE . '&post_type=' . GYM_MEMBERSHIP ) ); ?>">Add audiences</a> to get started.</p>
-		<?php endif; ?>
-		<div class="gym-checklist">
-			<?php foreach ( $terms as $term ) : ?>
-				<label><input type="checkbox" name="gym[allowed][]" value="<?php echo esc_attr( $term->term_id ); ?>" <?php checked( in_array( (int) $term->term_id, $allowed, true ) ); ?>> <?php echo esc_html( $term->name ); ?></label>
-			<?php endforeach; ?>
-		</div>
-	</fieldset>
+	<div class="gym-type-fields">
+		<p>Use the description above for the type description. Lower order numbers appear first.</p>
+		<label class="gym-order"><strong>Order</strong>
+			<input type="number" step="1" name="gym[order]" value="<?php echo esc_attr( $order ); ?>">
+			<span class="description">Lower numbers appear first. Zero and negative numbers are allowed.</span>
+		</label>
+		<?php gym_render_features( $is_term ? gym_type_features( $term->term_id ) : [] ); ?>
+		<fieldset>
+			<legend><strong>Audience filters</strong></legend>
+			<p class="description">Choose the audiences this type can filter by. Leave all unchecked for a type with no audience filters.</p>
+			<?php if ( ! $audiences ) : ?>
+				<p><a href="<?php echo esc_url( admin_url( 'edit-tags.php?taxonomy=' . GYM_AUDIENCE . '&post_type=' . GYM_MEMBERSHIP ) ); ?>">Add audiences</a> to get started.</p>
+			<?php endif; ?>
+			<div class="gym-checklist">
+				<?php foreach ( $audiences as $audience ) : ?>
+					<label><input type="checkbox" name="gym[allowed][]" value="<?php echo esc_attr( $audience->term_id ); ?>" <?php checked( in_array( (int) $audience->term_id, $allowed, true ) ); ?>> <?php echo esc_html( $audience->name ); ?></label>
+				<?php endforeach; ?>
+			</div>
+		</fieldset>
+	</div>
 	<?php
+}
+
+function gym_render_type_add_fields() {
+	gym_render_type_fields( null );
+}
+
+function gym_render_type_edit_fields( $term ) {
+	echo '<tr class="form-field"><th scope="row">Type options</th><td>';
+	gym_render_type_fields( $term );
+	echo '</td></tr>';
+}
+
+function gym_save_type_term( $term_id ) {
+	if ( ! current_user_can( 'edit_posts' ) || ! isset( $_POST['gym_nonce'] ) || ! is_string( $_POST['gym_nonce'] ) ) {
+		return;
+	}
+	if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['gym_nonce'] ) ), 'gym-save-type' ) ) {
+		return;
+	}
+	$allowed = gym_input_ids( wp_unslash( $_POST['gym']['allowed'] ?? [] ) );
+	$valid = array_map( 'intval', wp_list_pluck( gym_audience_terms(), 'term_id' ) );
+	update_term_meta( $term_id, 'gym_order', gym_input_order( wp_unslash( $_POST['gym']['order'] ?? 0 ) ) );
+	update_term_meta( $term_id, 'gym_audiences', array_values( array_intersect( $allowed, $valid ) ) );
+	update_term_meta( $term_id, 'gym_features', gym_input_features( wp_unslash( $_POST['gym']['features'] ?? [] ) ) );
 }
 
 function gym_render_order_field( $post ) {
@@ -168,8 +198,8 @@ function gym_render_picker( $name, $id ) {
 
 function gym_render_membership_box( $post ) {
 	wp_nonce_field( 'gym-save-membership', 'gym_nonce' );
-	$type_id = absint( get_post_meta( $post->ID, 'gym_type_id', true ) );
-	$types = get_posts( array_merge( gym_type_query_args(), [ 'post_status' => [ 'publish', 'draft', 'private', 'pending', 'future' ], 'perm' => 'readable' ] ) );
+	$type_id = gym_membership_type_id( $post->ID );
+	$types = gym_type_terms();
 	$terms = gym_audience_terms();
 	$assigned = wp_get_object_terms( $post->ID, GYM_AUDIENCE, [ 'fields' => 'ids' ] );
 	$assigned = is_wp_error( $assigned ) ? [] : array_map( 'intval', $assigned );
@@ -182,7 +212,7 @@ function gym_render_membership_box( $post ) {
 			<select name="gym[type_id]" data-gym-type>
 				<option value="">Select a type</option>
 				<?php foreach ( $types as $type ) : ?>
-					<option value="<?php echo esc_attr( $type->ID ); ?>" data-audiences="<?php echo esc_attr( implode( ',', gym_type_audience_ids( $type->ID ) ) ); ?>" <?php selected( $type_id, $type->ID ); ?>><?php echo esc_html( $type->post_title ); ?></option>
+					<option value="<?php echo esc_attr( $type->term_id ); ?>" data-audiences="<?php echo esc_attr( implode( ',', gym_type_audience_ids( $type->term_id ) ) ); ?>" <?php selected( $type_id, (int) $type->term_id ); ?>><?php echo esc_html( $type->name ); ?></option>
 				<?php endforeach; ?>
 			</select>
 		</label>
@@ -284,20 +314,6 @@ function gym_input_post_id( $value ) {
 	return $post && post_type_exists( $post->post_type ) && ! in_array( $post->post_status, [ 'trash', 'auto-draft' ], true ) && current_user_can( 'read_post', $id ) ? $id : 0;
 }
 
-add_action( 'save_post_' . GYM_TYPE, static function ( $id ) {
-	static $saving = false;
-	if ( $saving || ! gym_can_save( $id ) ) {
-		return;
-	}
-	$saving = true;
-	$allowed = gym_input_ids( wp_unslash( $_POST['gym']['allowed'] ?? [] ) );
-	$valid = array_map( 'intval', wp_list_pluck( gym_audience_terms(), 'term_id' ) );
-	update_post_meta( $id, 'gym_audiences', array_values( array_intersect( $allowed, $valid ) ) );
-	update_post_meta( $id, 'gym_features', wp_slash( gym_input_features( wp_unslash( $_POST['gym']['features'] ?? [] ) ) ) );
-	gym_save_order( $id, wp_unslash( $_POST['gym']['order'] ?? 0 ) );
-	$saving = false;
-} );
-
 add_action( 'save_post_' . GYM_MEMBERSHIP, static function ( $id ) {
 	static $saving = false;
 	if ( $saving || ! gym_can_save( $id ) ) {
@@ -306,14 +322,14 @@ add_action( 'save_post_' . GYM_MEMBERSHIP, static function ( $id ) {
 	$saving = true;
 
 	$input = wp_unslash( $_POST['gym'] );
-	$type_id = gym_input_post_id( $input['type_id'] ?? 0 );
-	$type_id = $type_id && GYM_TYPE === get_post_type( $type_id ) ? $type_id : 0;
+	$type = get_term( absint( $input['type_id'] ?? 0 ), GYM_TYPE );
+	$type_id = $type instanceof WP_Term ? (int) $type->term_id : 0;
 	$audiences = array_values( array_intersect(
 		gym_input_ids( $input['audiences'] ?? [] ),
 		gym_type_audience_ids( $type_id )
 	) );
 
-	update_post_meta( $id, 'gym_type_id', $type_id );
+	wp_set_object_terms( $id, $type_id ? [ $type_id ] : [], GYM_TYPE );
 	foreach ( [ 'eyebrow', 'badge', 'button_text', 'price' ] as $key ) {
 		update_post_meta( $id, 'gym_' . $key, wp_slash( gym_input_string( $input[ $key ] ?? '' ) ) );
 	}
