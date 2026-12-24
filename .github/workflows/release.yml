@@ -1,0 +1,28 @@
+name: Release Gym Memberships
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify plugin and version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fx " * Version: $version" gym-memberships/gym-memberships.php
+          grep -Fx "const GYM_VERSION = '$version';" gym-memberships/gym-memberships.php
+          for file in gym-memberships/*.php gym-memberships/includes/*.php; do php -l "$file"; done
+          node --check gym-memberships/assets/admin.js
+          php tests/updater.php
+      - name: Publish WordPress package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -rq gym-memberships.zip gym-memberships -x '*.DS_Store'
+          unzip -tq gym-memberships.zip
+          gh release create "$GITHUB_REF_NAME" gym-memberships.zip --verify-tag --title "Gym Memberships ${GITHUB_REF_NAME#v}" --notes "Install gym-memberships.zip from this release. GitHub's source archive is not the WordPress package."

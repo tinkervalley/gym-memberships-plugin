@@ -1,0 +1,114 @@
+#gym-offer-options [hidden],
+#gym-type-options [hidden] {
+	display: none !important;
+}
+
+.gym-fields,
+.gym-audience-rates {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+	gap: 1rem;
+}
+
+.gym-fields label,
+.gym-order,
+.gym-rate-price {
+	display: grid;
+	align-content: start;
+	gap: .35rem;
+}
+
+.gym-order {
+	max-width: 12rem;
+	margin-block: .75rem;
+}
+
+.gym-fields input,
+.gym-fields select,
+.gym-rate-price input {
+	width: 100%;
+	max-width: 100%;
+}
+
+.gym-checklist,
+.gym-selection,
+.gym-search {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5rem 1rem;
+	margin-block: .6rem;
+}
+
+.gym-base-link,
+.gym-rate {
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: .75rem;
+}
+
+.gym-base-link {
+	margin-block: 1rem;
+}
+
+.gym-rate {
+	margin: 0;
+	min-width: 0;
+}
+
+.gym-rate legend {
+	padding-inline: .25rem;
+	font-weight: 600;
+}
+
+.gym-rate-price {
+	margin-block: .6rem;
+}
+
+.gym-features {
+	margin-block: 1rem;
+	border: 0;
+	padding: 0;
+}
+
+.gym-feature {
+	display: grid;
+	gap: .75rem;
+	max-width: 40rem;
+	margin-block: .75rem;
+	padding-block-end: .75rem;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.gym-feature label {
+	display: grid;
+	gap: .35rem;
+}
+
+.gym-feature input,
+.gym-feature textarea {
+	width: 100%;
+	max-width: 100%;
+}
+
+.gym-picker summary {
+	cursor: pointer;
+}
+
+.gym-search label {
+	flex: 1 1 9rem;
+}
+
+.gym-search input {
+	width: 100%;
+}
+
+.gym-results {
+	max-height: 14rem;
+	overflow-y: auto;
+}
+
+.gym-results button {
+	padding: .4rem 0;
+	text-align: left;
+}
