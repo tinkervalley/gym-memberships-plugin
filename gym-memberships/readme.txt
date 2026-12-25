@@ -1,7 +1,7 @@
 === Gym Memberships ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 
 Manage membership types, audiences, and plans. Link each plan to an existing post and query that post in Bricks.
 
@@ -36,6 +36,11 @@ Nest the same Gym memberships query inside a type. It lists that type's
 audiences. Nest it once more inside an audience and it lists that audience's
 plans. Do not add a taxonomy filter. The plugin chooses the level from the
 loop around it and keeps the backend order.
+
+On a Gym memberships query, Plans chooses which plans to list. Current
+audience lists the plans for the audience around that loop. All plans lists
+every plan in the surrounding type, still in the Memberships screen order.
+Outside a type, All plans lists every plan.
 
 Use these Gym Memberships dynamic data tags on a plan.
 Every tag is listed in the builder under the Gym Memberships group:

@@ -112,5 +112,28 @@ if ( '24-hour access' !== ( $rows[0]['title'] ?? '' ) ) {
 	throw new Exception( 'Features query did not walk up to the type' );
 }
 
+$other_audience = gym_test_post( 21, 10 );
+$other_plan = gym_test_post( 31, 21 );
+$GLOBALS['meta'][21] = [ 'gym_role' => 'audience' ];
+$GLOBALS['meta'][31] = [ 'gym_role' => 'plan' ];
+$GLOBALS['gym_posts']['audience'][10] = [ $audience, $other_audience ];
+$GLOBALS['gym_posts']['plan'][21] = [ $other_plan ];
+$bricks_loop_query = [
+	'type'     => (object) [ 'is_looping' => true, 'loop_object' => $type ],
+	'audience' => (object) [ 'is_looping' => true, 'loop_object' => $audience ],
+	'inner'    => (object) [ 'is_looping' => false, 'loop_object' => null ],
+];
+$current = gym_run_bricks_query( [], (object) [
+	'object_type' => GYM_STRUCTURE_QUERY,
+	'settings'    => [ 'gymPlanScope' => 'audience' ],
+] );
+$every = gym_run_bricks_query( [], (object) [
+	'object_type' => GYM_STRUCTURE_QUERY,
+	'settings'    => [ 'gymPlanScope' => 'all' ],
+] );
+if ( [ $plan ] !== $current || [ $plan, $other_plan ] !== $every ) {
+	throw new Exception( 'Plan scope did not switch between the current audience and all plans' );
+}
+
 echo "Hierarchy query checks passed.\n";
 }

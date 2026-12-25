@@ -162,11 +162,43 @@ function gym_register_query_types( $options ) {
 	return $options;
 }
 
+foreach ( [ 'section', 'container', 'block', 'div', 'accordion', 'slider' ] as $gym_element ) {
+	add_filter( "bricks/elements/{$gym_element}/controls", 'gym_add_plan_scope_control' );
+}
+function gym_add_plan_scope_control( $controls ) {
+	if ( ! is_array( $controls ) || isset( $controls['gymPlanScope'] ) || ! isset( $controls['query'] ) ) {
+		return $controls;
+	}
+	$control = [
+		'tab'         => 'content',
+		'label'       => 'Plans',
+		'type'        => 'select',
+		'options'     => [
+			'audience' => 'Current audience',
+			'all'      => 'All plans',
+		],
+		'default'     => 'audience',
+		'description' => 'Current audience lists the plans for the audience around this loop. All plans lists every plan in the surrounding type, in the Memberships screen order.',
+		'required'    => [
+			[ 'hasLoop', '!=', false ],
+			[ 'query.objectType', '=', GYM_STRUCTURE_QUERY ],
+		],
+	];
+	$updated = [];
+	foreach ( $controls as $key => $value ) {
+		$updated[ $key ] = $value;
+		if ( 'query' === $key ) {
+			$updated['gymPlanScope'] = $control;
+		}
+	}
+	return $updated;
+}
+
 add_filter( 'bricks/query/run', 'gym_run_bricks_query', 10, 2 );
 function gym_run_bricks_query( $results, $query ) {
 	$object_type = is_object( $query ) && isset( $query->object_type ) ? $query->object_type : '';
 	if ( GYM_STRUCTURE_QUERY === $object_type ) {
-		return gym_structure_results();
+		return gym_structure_results( $query );
 	}
 	if ( GYM_FEATURES_QUERY === $object_type ) {
 		return gym_feature_results();
@@ -174,8 +206,36 @@ function gym_run_bricks_query( $results, $query ) {
 	return $results;
 }
 
-function gym_structure_results() {
+function gym_plan_scope( $query ) {
+	$settings = is_object( $query ) && isset( $query->settings ) && is_array( $query->settings ) ? $query->settings : [];
+	$scope = '';
+	if ( isset( $settings['gymPlanScope'] ) && is_string( $settings['gymPlanScope'] ) ) {
+		$scope = $settings['gymPlanScope'];
+	} elseif ( isset( $settings['query']['gymPlanScope'] ) && is_string( $settings['query']['gymPlanScope'] ) ) {
+		$scope = $settings['query']['gymPlanScope'];
+	}
+	return 'all' === $scope ? 'all' : 'audience';
+}
+
+function gym_plans_for_context( $parent ) {
+	$type = $parent instanceof WP_Post ? gym_ancestor_with_role( $parent, 'type' ) : null;
+	$types = $type ? [ $type ] : gym_role_posts( 'type', 0 );
+	$plans = [];
+	foreach ( $types as $type_post ) {
+		foreach ( gym_role_posts( 'audience', $type_post->ID ) as $audience ) {
+			foreach ( gym_role_posts( 'plan', $audience->ID ) as $plan ) {
+				$plans[] = $plan;
+			}
+		}
+	}
+	return $plans;
+}
+
+function gym_structure_results( $query ) {
 	$parent = gym_bricks_parent_membership();
+	if ( 'all' === gym_plan_scope( $query ) ) {
+		return gym_plans_for_context( $parent );
+	}
 	if ( ! $parent ) {
 		return gym_role_posts( 'type', 0 );
 	}
