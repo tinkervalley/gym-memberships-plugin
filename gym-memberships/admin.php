@@ -113,7 +113,7 @@ function gym_render_board() {
 	?>
 	<div class="wrap">
 		<h1>Memberships</h1>
-		<p>Start with a type, add audiences inside it, then add plans inside an audience. Drag any row by its handle to reorder it. Drag a plan into another audience to move it. Bricks uses this same order.</p>
+		<p>Types start collapsed. Open a type to see its audiences, which stay collapsed until you open one. Drag a row by its handle to reorder it, or drop it on another row to move it. Bricks uses this same order.</p>
 		<?php if ( isset( $_GET['gym_error'] ) && 'title' === $_GET['gym_error'] ) : ?>
 			<div class="notice notice-error"><p>Add a name first.</p></div>
 		<?php endif; ?>
@@ -142,14 +142,15 @@ function gym_render_type( $type ) {
 	?>
 	<section class="gym-type" data-drag data-role="type" data-id="<?php echo esc_attr( $type->ID ); ?>" id="gym-item-<?php echo esc_attr( $type->ID ); ?>">
 		<header class="gym-row">
+			<?php gym_render_toggle( 'gym-children-' . $type->ID, 'Show audiences' ); ?>
 			<button type="button" class="gym-handle" data-handle aria-label="Drag <?php echo esc_attr( $type->post_title ); ?>"><span class="dashicons dashicons-move"></span></button>
 			<h2><?php echo esc_html( $type->post_title ? $type->post_title : '(Untitled)' ); ?></h2>
 			<?php gym_render_status( $type ); ?>
+			<span class="gym-meta"><?php echo esc_html( sprintf( _n( '%d audience', '%d audiences', count( $audiences ), 'gym-memberships' ), count( $audiences ) ) ); ?></span>
 			<span class="gym-meta"><?php echo esc_html( $features . ' ' . ( 1 === $features ? 'feature' : 'features' ) ); ?></span>
 			<?php gym_render_row_links( $type, 'Trash this type and its audiences and plans?' ); ?>
 		</header>
-		<div class="gym-level">
-			<h3>Audiences</h3>
+		<div class="gym-level" id="gym-children-<?php echo esc_attr( $type->ID ); ?>" hidden>
 			<div data-audiences>
 				<?php foreach ( $audiences as $audience ) :
 					gym_render_audience( $audience );
@@ -166,13 +167,14 @@ function gym_render_audience( $audience ) {
 	?>
 	<section class="gym-audience" data-drag data-role="audience" data-id="<?php echo esc_attr( $audience->ID ); ?>" id="gym-item-<?php echo esc_attr( $audience->ID ); ?>">
 		<header class="gym-row">
+			<?php gym_render_toggle( 'gym-children-' . $audience->ID, 'Show plans' ); ?>
 			<button type="button" class="gym-handle" data-handle aria-label="Drag <?php echo esc_attr( $audience->post_title ); ?>"><span class="dashicons dashicons-move"></span></button>
 			<h3><?php echo esc_html( $audience->post_title ? $audience->post_title : '(Untitled)' ); ?></h3>
 			<?php gym_render_status( $audience ); ?>
+			<span class="gym-meta"><?php echo esc_html( sprintf( _n( '%d plan', '%d plans', count( $plans ), 'gym-memberships' ), count( $plans ) ) ); ?></span>
 			<?php gym_render_row_links( $audience, 'Trash this audience and its plans?' ); ?>
 		</header>
-		<div class="gym-level">
-			<h4>Plans</h4>
+		<div class="gym-level" id="gym-children-<?php echo esc_attr( $audience->ID ); ?>" hidden>
 			<div data-plans>
 				<?php foreach ( $plans as $plan ) :
 					gym_render_plan( $plan );
@@ -195,6 +197,13 @@ function gym_render_plan( $plan ) {
 		<?php gym_render_row_links( $plan, 'Trash this plan?' ); ?>
 	</article>
 	<?php
+}
+
+function gym_render_toggle( $controls, $label ) {
+	echo '<button type="button" class="gym-toggle" data-toggle aria-expanded="false" aria-controls="' . esc_attr( $controls ) . '">';
+	echo '<span class="dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>';
+	echo '<span class="screen-reader-text">' . esc_html( $label ) . '</span>';
+	echo '</button>';
 }
 
 function gym_render_status( $post ) {

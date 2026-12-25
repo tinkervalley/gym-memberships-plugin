@@ -1,7 +1,7 @@
 === Gym Memberships ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 
 Manage membership types, audiences, and plans. Link each plan to an existing post and query that post in Bricks.
 
@@ -14,8 +14,9 @@ Manage membership types, audiences, and plans. Link each plan to an existing pos
 4. Inside an audience, add a plan. Edit the plan for its description, Eyebrow,
    Badge Text, Button Text, Price, and Linked Post. A price is display text
    such as "$65 / 4 weeks".
-5. Drag the handle on a type, audience, or plan to reorder it. Drag a plan
-   into another audience to move it. The same order is used in Bricks.
+5. The list is a collapsed tree. Open a type to see its audiences, which stay
+   collapsed until you open one. Drag the handle to reorder a row, or drop a
+   plan on another audience to move it. The same order is used in Bricks.
    On a plan's edit screen, the Audience field moves it as well.
 
 Plans that need a different price for another audience are separate plans.

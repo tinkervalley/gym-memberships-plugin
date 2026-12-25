@@ -138,6 +138,18 @@ if (board && window.gymAdmin) {
 	});
 
 	board.addEventListener("click", (event) => {
+		const toggle = event.target.closest("[data-toggle]");
+		if (toggle && board.contains(toggle)) {
+			const branch = toggle.closest("[data-role='type'], [data-role='audience']");
+			const level = branch && branch.querySelector(":scope > .gym-level");
+			if (level) {
+				const open = toggle.getAttribute("aria-expanded") !== "true";
+				toggle.setAttribute("aria-expanded", open ? "true" : "false");
+				level.hidden = !open;
+				const label = toggle.querySelector(".screen-reader-text");
+				if (label) label.textContent = open ? label.textContent.replace("Show", "Hide") : label.textContent.replace("Hide", "Show");
+			}
+		}
 		const trash = event.target.closest("[data-trash]");
 		if (trash && !window.confirm(trash.dataset.trash)) event.preventDefault();
 	});
@@ -153,9 +165,17 @@ if (board && window.gymAdmin) {
 	board.addEventListener("dragover", (event) => {
 		const item = board.querySelector(".is-dragging");
 		if (!item) return;
-		const list = event.target.closest(lists[item.dataset.role]);
+		const list = dropList(item, event.target);
+		board.querySelectorAll(".is-drop-target").forEach((row) => row.classList.remove("is-drop-target"));
 		if (!list || !board.contains(list)) return;
 		event.preventDefault();
+		const branch = list.closest("[data-role='type'], [data-role='audience']");
+		if (branch) branch.classList.add("is-drop-target");
+		const level = list.closest(".gym-level");
+		if (level && level.hidden) {
+			list.append(item);
+			return;
+		}
 		const rows = [...list.querySelectorAll(":scope > [data-drag]")].filter((row) => row !== item);
 		const after = rows.find((row) => event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2);
 		list.insertBefore(item, after || null);
@@ -164,9 +184,42 @@ if (board && window.gymAdmin) {
 	board.addEventListener("dragend", (event) => {
 		const item = event.target.closest("[data-drag]");
 		if (item) item.classList.remove("is-dragging");
+		board.querySelectorAll(".is-drop-target").forEach((row) => row.classList.remove("is-drop-target"));
 		for (const row of board.querySelectorAll("[data-drag]")) row.draggable = false;
+		const level = item && item.parentElement ? item.parentElement.closest(".gym-level") : null;
+		if (level && level.hidden && level.parentElement) openBranch(level.parentElement);
 		saveTree();
 	});
+
+	function openBranch(branch) {
+		const toggle = branch.querySelector(":scope > .gym-row [data-toggle]");
+		const level = branch.querySelector(":scope > .gym-level");
+		if (!toggle || !level) return;
+		toggle.setAttribute("aria-expanded", "true");
+		level.hidden = false;
+		const label = toggle.querySelector(".screen-reader-text");
+		if (label) label.textContent = label.textContent.replace("Show", "Hide");
+	}
+
+	function dropList(item, target) {
+		if (item.dataset.role === "plan") {
+			const audience = target.closest("[data-role='audience']");
+			return audience ? audience.querySelector(":scope > .gym-level > [data-plans]") : null;
+		}
+		if (item.dataset.role === "audience") {
+			const type = target.closest("[data-role='type']");
+			return type ? type.querySelector(":scope > .gym-level > [data-audiences]") : null;
+		}
+		return target.closest(lists.type);
+	}
+
+	const focused = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+	if (focused && board.contains(focused)) {
+		const type = focused.closest("[data-role='type']");
+		const audience = focused.closest("[data-role='audience']");
+		if (type && focused !== type) openBranch(type);
+		if (audience && focused.closest("[data-role='plan']")) openBranch(audience);
+	}
 
 	function tree() {
 		return [...board.querySelectorAll("[data-types] > [data-role='type']")].map((type) => ({

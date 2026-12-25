@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Gym Memberships
  * Description: Manage membership types, audiences, and plans, with Bricks dynamic data.
- * Version: 1.4.1
+ * Version: 1.4.2
  * Author: Tinker Valley
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const GYM_VERSION = '1.4.1';
+const GYM_VERSION = '1.4.2';
 const GYM_PLUGIN_FILE = __FILE__;
 const GYM_TYPE = 'gym_type';
 const GYM_MEMBERSHIP = 'gym_membership';
