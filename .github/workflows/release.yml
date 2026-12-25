@@ -19,6 +19,7 @@ jobs:
           for file in gym-memberships/*.php gym-memberships/includes/*.php; do php -l "$file"; done
           node --check gym-memberships/assets/admin.js
           php tests/updater.php
+          php tests/features-query.php
       - name: Publish WordPress package
         env:
           GH_TOKEN: ${{ github.token }}

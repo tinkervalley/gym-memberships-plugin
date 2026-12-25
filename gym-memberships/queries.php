@@ -88,10 +88,8 @@ function gym_bricks_post_query( $args, $settings ) {
 	}
 	$args['orderby'] = [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ];
 
-	$parent = class_exists( '\Bricks\Query' ) && is_callable( [ '\Bricks\Query', 'get_loop_object' ] )
-		? \Bricks\Query::get_loop_object()
-		: null;
-	if ( ! $parent instanceof WP_Term || GYM_TYPE !== $parent->taxonomy ) {
+	$parent = gym_bricks_type_term();
+	if ( ! $parent ) {
 		return $args;
 	}
 	$audience = gym_selected_audience();
@@ -208,14 +206,60 @@ function gym_run_features_query( $results, $query ) {
 }
 
 function gym_bricks_type_term() {
-	if ( class_exists( '\Bricks\Query' ) && is_callable( [ '\Bricks\Query', 'get_loop_object' ] ) ) {
-		$object = \Bricks\Query::get_loop_object();
-		if ( $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ) {
-			return $object;
+	foreach ( gym_bricks_loop_objects() as $object ) {
+		$term = gym_term_from_loop_object( $object );
+		if ( $term ) {
+			return $term;
 		}
 	}
-	$object = get_queried_object();
-	return $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ? $object : null;
+	return gym_term_from_loop_object( get_queried_object() );
+}
+
+/**
+ * Objects from active Bricks loops, nearest first.
+ *
+ * A nested custom query runs before its own loop starts. get_loop_object()
+ * with no id then points at that inner query and misses the parent term.
+ */
+function gym_bricks_loop_objects() {
+	$objects = [];
+	if ( ! class_exists( '\Bricks\Query' ) || ! is_callable( [ '\Bricks\Query', 'get_loop_object' ] ) ) {
+		return $objects;
+	}
+
+	global $bricks_loop_query;
+	if ( is_array( $bricks_loop_query ) ) {
+		foreach ( array_reverse( array_keys( $bricks_loop_query ) ) as $query_id ) {
+			$stored = $bricks_loop_query[ $query_id ];
+			if ( is_object( $stored ) && property_exists( $stored, 'is_looping' ) && ! $stored->is_looping ) {
+				continue;
+			}
+			$object = \Bricks\Query::get_loop_object( $query_id );
+			if ( null === $object || false === $object ) {
+				$object = is_object( $stored ) && isset( $stored->loop_object ) ? $stored->loop_object : null;
+			}
+			if ( null !== $object && false !== $object ) {
+				$objects[] = $object;
+			}
+		}
+	}
+
+	$current = \Bricks\Query::get_loop_object();
+	if ( null !== $current && false !== $current ) {
+		$objects[] = $current;
+	}
+	return $objects;
+}
+
+function gym_term_from_loop_object( $object ) {
+	if ( $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ) {
+		return $object;
+	}
+	if ( is_numeric( $object ) && (int) $object ) {
+		$term = get_term( (int) $object, GYM_TYPE );
+		return $term instanceof WP_Term ? $term : null;
+	}
+	return null;
 }
 
 function gym_loop_feature_value( $key ) {

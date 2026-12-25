@@ -1,7 +1,7 @@
 === Gym Memberships ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 
 Manage membership types, features, offers, and audience pricing. Link each offer to an existing post and query that post in Bricks.
 
@@ -51,7 +51,8 @@ one is set. To show fields from the linked post, add a nested Posts query in
 Bricks and include {gym_linked_post_id}. This plugin stores that ID only.
 
 Inside the Membership Types term loop, add a Query Loop and set its query type to
-Membership type features. Inside that loop use:
+Membership type features. That query reads the features saved on the surrounding
+membership type. Inside that loop use:
 
 * {gym_feature_title}
 * {gym_feature_description}
