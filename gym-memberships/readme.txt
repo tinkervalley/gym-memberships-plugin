@@ -1,7 +1,7 @@
 === Gym Memberships ===
 Requires at least: 6.2
 Requires PHP: 7.4
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 
 Manage membership types, audiences, and plans. Link each plan to an existing post and query that post in Bricks.
 
@@ -54,9 +54,10 @@ Every tag is listed in the builder under the Gym Memberships group:
 
 Inside a plan loop, add a Query Loop and set its query type to Linked post.
 That query returns the post selected on the plan. Use the normal post tags,
-such as {post_title}, inside it. {gym_linked_post_id} is that post's ID when
-you need the number itself. The plugin does not read any other field from the
-linked post.
+such as {post_title}, inside it. The Gym Memberships tags, such as
+{gym_button_text} and {gym_price}, still read the plan around that loop.
+{gym_linked_post_id} is that post's ID. The plugin does not read any other
+field from the linked post.
 
 Inside a type loop, add a Query Loop and set its query type to Membership type
 features. That query reads the features saved on the surrounding type. Inside

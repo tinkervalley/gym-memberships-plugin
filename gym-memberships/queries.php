@@ -59,6 +59,20 @@ function gym_ancestor_with_role( $post, $role ) {
 	return null;
 }
 
+function gym_bricks_context_plan() {
+	foreach ( gym_bricks_loop_objects() as $object ) {
+		if ( ! $object instanceof WP_Post ) {
+			continue;
+		}
+		$post = get_post( $object->ID );
+		if ( $post instanceof WP_Post && 'plan' === gym_post_role( $post->ID ) ) {
+			return $post;
+		}
+	}
+	$post = get_post();
+	return $post instanceof WP_Post && 'plan' === gym_post_role( $post->ID ) ? $post : null;
+}
+
 function gym_bricks_context_post() {
 	if ( class_exists( '\Bricks\Query' ) && is_callable( [ '\Bricks\Query', 'is_looping' ] ) && \Bricks\Query::is_looping() ) {
 		$object = \Bricks\Query::get_loop_object();
@@ -329,12 +343,14 @@ function gym_render_bricks_tag( $tag, $post, $context = 'text' ) {
 	if ( in_array( $name, [ 'gym_feature_title', 'gym_feature_description' ], true ) ) {
 		return gym_loop_feature_value( 'gym_feature_title' === $name ? 'title' : 'description' );
 	}
-	if ( ! $post instanceof WP_Post || GYM_MEMBERSHIP !== $post->post_type ) {
-		$post = gym_bricks_context_post();
+	$plan = gym_bricks_context_plan();
+	if ( ! $plan && $post instanceof WP_Post && 'plan' === gym_post_role( $post->ID ) ) {
+		$plan = $post;
 	}
-	if ( ! $post instanceof WP_Post || GYM_MEMBERSHIP !== $post->post_type ) {
+	if ( ! $plan ) {
 		return '';
 	}
+	$post = $plan;
 	if ( in_array( $name, [ 'gym_eyebrow', 'gym_badge', 'gym_button_text', 'gym_price' ], true ) ) {
 		return (string) get_post_meta( $post->ID, $name, true );
 	}

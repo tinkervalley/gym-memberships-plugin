@@ -153,5 +153,15 @@ if ( [] !== gym_run_bricks_query( [], (object) [ 'object_type' => GYM_LINKED_QUE
 	throw new Exception( 'Linked post query returned a post without an ID' );
 }
 
+$GLOBALS['meta'][30]['gym_linked_post'] = 99;
+$GLOBALS['meta'][30]['gym_button_text'] = 'Purchase';
+$bricks_loop_query = [
+	'plan'   => (object) [ 'is_looping' => true, 'loop_object' => $plan ],
+	'linked' => (object) [ 'is_looping' => true, 'loop_object' => $linked ],
+];
+if ( 'Purchase' !== gym_render_bricks_tag( '{gym_button_text}', $linked, 'text' ) ) {
+	throw new Exception( 'Button text did not stay on the plan inside the linked post loop' );
+}
+
 echo "Hierarchy query checks passed.\n";
 }
