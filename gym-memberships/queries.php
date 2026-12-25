@@ -2,137 +2,27 @@
 
 defined( 'ABSPATH' ) || exit;
 
-function gym_type_terms() {
-	$terms = get_terms( [
-		'taxonomy'   => GYM_TYPE,
-		'hide_empty' => false,
-		'meta_key'   => 'gym_order',
-		'orderby'    => 'meta_value_num',
-		'order'      => 'ASC',
-	] );
-	return is_wp_error( $terms ) ? [] : $terms;
+function gym_post_role( $post_id ) {
+	$role = get_post_meta( $post_id, 'gym_role', true );
+	return in_array( $role, [ 'type', 'audience', 'plan' ], true ) ? $role : '';
 }
 
-function gym_selected_audience() {
-	$slug = isset( $_GET['gym_audience'] ) && is_string( $_GET['gym_audience'] )
-		? sanitize_title( wp_unslash( $_GET['gym_audience'] ) )
-		: '';
-	return $slug ? get_term_by( 'slug', $slug, GYM_AUDIENCE ) : false;
-}
-
-/** An empty list means the type does not participate in audience filtering. */
-function gym_membership_type_id( $post_id ) {
-	$ids = wp_get_object_terms( $post_id, GYM_TYPE, [ 'fields' => 'ids' ] );
-	return is_wp_error( $ids ) || ! $ids ? 0 : (int) $ids[0];
-}
-
-function gym_type_audience_ids( $type_id ) {
-	$ids = get_term_meta( $type_id, 'gym_audiences', true );
-	if ( ! is_array( $ids ) ) {
-		return [];
-	}
-	return array_values( array_unique( array_map( 'absint', $ids ) ) );
-}
-
-function gym_offer_query_args( $type_id ) {
-	$args = [
+function gym_role_posts( $role, $parent, $statuses = [ 'publish' ] ) {
+	$posts = get_posts( [
 		'post_type'      => GYM_MEMBERSHIP,
-		'post_status'    => 'publish',
+		'post_status'    => $statuses,
+		'post_parent'    => (int) $parent,
 		'posts_per_page' => -1,
 		'orderby'        => [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ],
-		'tax_query'      => [ [
-			'taxonomy'         => GYM_TYPE,
-			'field'            => 'term_id',
-			'terms'            => [ absint( $type_id ) ],
-			'include_children' => false,
+		'meta_query'     => [ [
+			'key'   => 'gym_role',
+			'value' => $role,
 		] ],
-		'no_found_rows'  => true,
-	];
-	if ( ! $type_id ) {
-		$args['post__in'] = [ 0 ];
-		unset( $args['tax_query'] );
-		return $args;
-	}
-
-	$audience = gym_selected_audience();
-	if ( $audience && in_array( (int) $audience->term_id, gym_type_audience_ids( $type_id ), true ) ) {
-		$args['tax_query'][] = [
-			'taxonomy'         => GYM_AUDIENCE,
-			'field'            => 'term_id',
-			'terms'            => [ (int) $audience->term_id ],
-			'include_children' => false,
-		];
-		$args['tax_query']['relation'] = 'AND';
-	}
-	return $args;
+	] );
+	return is_array( $posts ) ? $posts : [];
 }
 
-add_filter( 'bricks/terms/query_vars', 'gym_bricks_term_query', 10, 2 );
-function gym_bricks_term_query( $args, $settings ) {
-	$taxonomy = $args['taxonomy'] ?? '';
-	$taxonomies = array_values( (array) $taxonomy );
-	if ( [ GYM_TYPE ] !== $taxonomies && GYM_TYPE !== $taxonomy ) {
-		return $args;
-	}
-	$args['meta_key'] = 'gym_order';
-	$args['orderby'] = 'meta_value_num';
-	$args['order'] = 'ASC';
-	return $args;
-}
-
-add_filter( 'bricks/posts/query_vars', 'gym_bricks_post_query', 10, 2 );
-function gym_bricks_post_query( $args, $settings ) {
-	$types = array_values( (array) ( $args['post_type'] ?? [] ) );
-	if ( [ GYM_MEMBERSHIP ] !== $types ) {
-		return $args;
-	}
-	$args['orderby'] = [ 'menu_order' => 'ASC', 'title' => 'ASC', 'ID' => 'ASC' ];
-
-	$parent = gym_bricks_type_term();
-	if ( ! $parent ) {
-		return $args;
-	}
-	$audience = gym_selected_audience();
-	if ( ! $audience || ! in_array( (int) $audience->term_id, gym_type_audience_ids( $parent->term_id ), true ) ) {
-		return $args;
-	}
-	$audience_query = [
-		'taxonomy'         => GYM_AUDIENCE,
-		'field'            => 'term_id',
-		'terms'            => [ (int) $audience->term_id ],
-		'include_children' => false,
-	];
-	$args['tax_query'] = ! empty( $args['tax_query'] )
-		? [ 'relation' => 'AND', $args['tax_query'], $audience_query ]
-		: [ $audience_query ];
-	return $args;
-}
-
-/** Resolve the base rate and any overrides for the selected audience. */
-function gym_membership_rate( $post_id ) {
-	$rate = [
-		'price'       => (string) get_post_meta( $post_id, 'gym_price', true ),
-		'linked_post' => absint( get_post_meta( $post_id, 'gym_linked_post', true ) ),
-	];
-	$term = gym_selected_audience();
-	$type_id = gym_membership_type_id( $post_id );
-	$rates = get_post_meta( $post_id, 'gym_rates', true );
-	if ( $term && is_array( $rates ) && isset( $rates[ $term->term_id ] )
-		&& in_array( (int) $term->term_id, gym_type_audience_ids( $type_id ), true )
-		&& has_term( (int) $term->term_id, GYM_AUDIENCE, $post_id ) ) {
-		$override = $rates[ $term->term_id ];
-		if ( isset( $override['price'] ) && '' !== $override['price'] ) {
-			$rate['price'] = $override['price'];
-		}
-		if ( ! empty( $override['linked_post'] ) ) {
-			$rate['linked_post'] = absint( $override['linked_post'] );
-		}
-	}
-	return $rate;
-}
-
-function gym_type_features( $type_id ) {
-	$rows = get_term_meta( $type_id, 'gym_features', true );
+function gym_feature_rows( $rows ) {
 	if ( ! is_array( $rows ) ) {
 		return [];
 	}
@@ -147,6 +37,26 @@ function gym_type_features( $type_id ) {
 		];
 	}
 	return $features;
+}
+
+function gym_type_features( $type_id ) {
+	return gym_feature_rows( get_post_meta( $type_id, 'gym_features', true ) );
+}
+
+function gym_ancestor_with_role( $post, $role ) {
+	$current = $post instanceof WP_Post ? $post : null;
+	$guard = 0;
+	while ( $current instanceof WP_Post && $guard < 6 ) {
+		if ( GYM_MEMBERSHIP === $current->post_type && gym_post_role( $current->ID ) === $role ) {
+			return $current;
+		}
+		if ( ! $current->post_parent ) {
+			break;
+		}
+		$current = get_post( $current->post_parent );
+		$guard++;
+	}
+	return null;
 }
 
 function gym_bricks_context_post() {
@@ -166,60 +76,11 @@ function gym_bricks_context_post() {
 	return $post instanceof WP_Post ? $post : null;
 }
 
-function gym_bricks_tags() {
-	return [
-		'gym_eyebrow'             => 'Eyebrow',
-		'gym_badge'               => 'Badge text',
-		'gym_button_text'         => 'Button text',
-		'gym_price'               => 'Price',
-		'gym_linked_post_id'      => 'Linked post ID',
-		'gym_feature_title'       => 'Feature title',
-		'gym_feature_description' => 'Feature description',
-	];
-}
-
-add_filter( 'bricks/setup/control_options', 'gym_register_features_query' );
-function gym_register_features_query( $options ) {
-	if ( ! isset( $options['queryTypes'] ) || ! is_array( $options['queryTypes'] ) ) {
-		$options['queryTypes'] = [];
-	}
-	$options['queryTypes'][ GYM_FEATURES_QUERY ] = 'Membership type features';
-	return $options;
-}
-
-add_filter( 'bricks/query/run', 'gym_run_features_query', 10, 2 );
-function gym_run_features_query( $results, $query ) {
-	$object_type = is_object( $query ) && isset( $query->object_type ) ? $query->object_type : '';
-	if ( GYM_FEATURES_QUERY !== $object_type ) {
-		return $results;
-	}
-	$type = gym_bricks_type_term();
-	if ( ! $type ) {
-		return [];
-	}
-	$features = [];
-	foreach ( gym_type_features( $type->term_id ) as $feature ) {
-		$feature['_gym'] = 'feature';
-		$features[] = $feature;
-	}
-	return $features;
-}
-
-function gym_bricks_type_term() {
-	foreach ( gym_bricks_loop_objects() as $object ) {
-		$term = gym_term_from_loop_object( $object );
-		if ( $term ) {
-			return $term;
-		}
-	}
-	return gym_term_from_loop_object( get_queried_object() );
-}
-
 /**
  * Objects from active Bricks loops, nearest first.
  *
  * A nested custom query runs before its own loop starts. get_loop_object()
- * with no id then points at that inner query and misses the parent term.
+ * with no id then points at that inner query and misses the parent post.
  */
 function gym_bricks_loop_objects() {
 	$objects = [];
@@ -251,15 +112,110 @@ function gym_bricks_loop_objects() {
 	return $objects;
 }
 
-function gym_term_from_loop_object( $object ) {
-	if ( $object instanceof WP_Term && GYM_TYPE === $object->taxonomy ) {
-		return $object;
-	}
-	if ( is_numeric( $object ) && (int) $object ) {
-		$term = get_term( (int) $object, GYM_TYPE );
-		return $term instanceof WP_Term ? $term : null;
+function gym_bricks_parent_membership() {
+	foreach ( gym_bricks_loop_objects() as $object ) {
+		if ( ! $object instanceof WP_Post || GYM_MEMBERSHIP !== $object->post_type ) {
+			continue;
+		}
+		$post = get_post( $object->ID );
+		if ( $post instanceof WP_Post && gym_post_role( $post->ID ) ) {
+			return $post;
+		}
 	}
 	return null;
+}
+
+function gym_bricks_context_type() {
+	foreach ( gym_bricks_loop_objects() as $object ) {
+		if ( ! $object instanceof WP_Post ) {
+			continue;
+		}
+		$post = get_post( $object->ID );
+		$type = gym_ancestor_with_role( $post ? $post : $object, 'type' );
+		if ( $type ) {
+			return $type;
+		}
+	}
+	$queried = get_queried_object();
+	return $queried instanceof WP_Post ? gym_ancestor_with_role( $queried, 'type' ) : null;
+}
+
+function gym_bricks_tags() {
+	return [
+		'gym_eyebrow'             => 'Eyebrow',
+		'gym_badge'               => 'Badge text',
+		'gym_button_text'         => 'Button text',
+		'gym_price'               => 'Price',
+		'gym_linked_post_id'      => 'Linked post ID',
+		'gym_feature_title'       => 'Feature title',
+		'gym_feature_description' => 'Feature description',
+	];
+}
+
+add_filter( 'bricks/setup/control_options', 'gym_register_query_types' );
+function gym_register_query_types( $options ) {
+	if ( ! isset( $options['queryTypes'] ) || ! is_array( $options['queryTypes'] ) ) {
+		$options['queryTypes'] = [];
+	}
+	$options['queryTypes'][ GYM_STRUCTURE_QUERY ] = 'Gym memberships';
+	$options['queryTypes'][ GYM_FEATURES_QUERY ] = 'Membership type features';
+	return $options;
+}
+
+add_filter( 'bricks/query/run', 'gym_run_bricks_query', 10, 2 );
+function gym_run_bricks_query( $results, $query ) {
+	$object_type = is_object( $query ) && isset( $query->object_type ) ? $query->object_type : '';
+	if ( GYM_STRUCTURE_QUERY === $object_type ) {
+		return gym_structure_results();
+	}
+	if ( GYM_FEATURES_QUERY === $object_type ) {
+		return gym_feature_results();
+	}
+	return $results;
+}
+
+function gym_structure_results() {
+	$parent = gym_bricks_parent_membership();
+	if ( ! $parent ) {
+		return gym_role_posts( 'type', 0 );
+	}
+	$role = gym_post_role( $parent->ID );
+	if ( 'type' === $role ) {
+		return gym_role_posts( 'audience', $parent->ID );
+	}
+	if ( 'audience' === $role ) {
+		return gym_role_posts( 'plan', $parent->ID );
+	}
+	return [];
+}
+
+function gym_feature_results() {
+	$type = gym_bricks_context_type();
+	if ( ! $type ) {
+		return [];
+	}
+	$features = [];
+	foreach ( gym_type_features( $type->ID ) as $feature ) {
+		$feature['_gym'] = 'feature';
+		$features[] = $feature;
+	}
+	return $features;
+}
+
+add_filter( 'bricks/query/loop_object', 'gym_prepare_structure_object', 10, 3 );
+function gym_prepare_structure_object( $object, $key, $query ) {
+	$type = is_object( $query ) && isset( $query->object_type ) ? $query->object_type : '';
+	if ( GYM_STRUCTURE_QUERY !== $type || ! $object instanceof WP_Post ) {
+		return $object;
+	}
+	$membership = get_post( $object->ID );
+	if ( ! $membership instanceof WP_Post ) {
+		return $object;
+	}
+	global $post;
+	$post = $membership;
+	setup_postdata( $post );
+	return $membership;
 }
 
 function gym_loop_feature_value( $key ) {
@@ -302,14 +258,11 @@ function gym_render_bricks_tag( $tag, $post, $context = 'text' ) {
 	if ( ! $post instanceof WP_Post || GYM_MEMBERSHIP !== $post->post_type ) {
 		return '';
 	}
-	if ( in_array( $name, [ 'gym_eyebrow', 'gym_badge', 'gym_button_text' ], true ) ) {
+	if ( in_array( $name, [ 'gym_eyebrow', 'gym_badge', 'gym_button_text', 'gym_price' ], true ) ) {
 		return (string) get_post_meta( $post->ID, $name, true );
 	}
-	$rate = gym_membership_rate( $post->ID );
-	if ( 'gym_price' === $name ) {
-		return $rate['price'];
-	}
-	return $rate['linked_post'] ? (string) $rate['linked_post'] : '';
+	$linked = absint( get_post_meta( $post->ID, 'gym_linked_post', true ) );
+	return $linked ? (string) $linked : '';
 }
 
 add_filter( 'bricks/dynamic_data/render_content', 'gym_render_bricks_content', 20, 3 );
@@ -322,62 +275,4 @@ function gym_render_bricks_content( $content, $post, $context = 'text' ) {
 		$value = gym_render_bricks_tag( $match[0], $post, $context );
 		return $value === $match[0] ? $value : esc_html( $value );
 	}, $content );
-}
-
-function gym_type_from_attribute( $value ) {
-	if ( is_numeric( $value ) && (int) $value ) {
-		$term = get_term( (int) $value, GYM_TYPE );
-		return $term instanceof WP_Term ? $term : null;
-	}
-	if ( is_string( $value ) && '' !== $value ) {
-		$term = get_term_by( 'slug', sanitize_title( $value ), GYM_TYPE );
-		return $term instanceof WP_Term ? $term : null;
-	}
-	return null;
-}
-
-add_shortcode( 'gym_audience_filter', 'gym_render_audience_filter' );
-function gym_render_audience_filter( $attributes ) {
-	$attributes = shortcode_atts( [ 'type' => '' ], $attributes, 'gym_audience_filter' );
-	$type = gym_type_from_attribute( $attributes['type'] );
-	if ( ! $type ) {
-		$type = gym_bricks_type_term();
-	}
-	$types = $type ? [ $type ] : gym_type_terms();
-	$type_ids = array_map( static function ( $term ) {
-		return (int) $term->term_id;
-	}, $types );
-	$audience_ids = [];
-	foreach ( $type_ids as $id ) {
-		$audience_ids = array_merge( $audience_ids, gym_type_audience_ids( $id ) );
-	}
-	if ( ! $audience_ids ) {
-		return '';
-	}
-	$terms = get_terms( [ 'taxonomy' => GYM_AUDIENCE, 'include' => array_unique( $audience_ids ), 'hide_empty' => true ] );
-	if ( is_wp_error( $terms ) || ! $terms ) {
-		return '';
-	}
-
-	$current = gym_selected_audience();
-	$label_id = wp_unique_id( 'gym-audience-' );
-	ob_start();
-	?>
-	<form method="get" class="gym-audience-filter">
-		<?php foreach ( $_GET as $key => $value ) :
-			if ( 'gym_audience' !== $key && is_string( $value ) ) : ?>
-				<input type="hidden" name="<?php echo esc_attr( $key ); ?>" value="<?php echo esc_attr( wp_unslash( $value ) ); ?>">
-			<?php endif;
-		endforeach; ?>
-		<label for="<?php echo esc_attr( $label_id ); ?>">Membership audience</label>
-		<select id="<?php echo esc_attr( $label_id ); ?>" name="gym_audience">
-			<option value="">All audiences</option>
-			<?php foreach ( $terms as $term ) : ?>
-				<option value="<?php echo esc_attr( $term->slug ); ?>" <?php selected( $current ? $current->term_id : 0, $term->term_id ); ?>><?php echo esc_html( $term->name ); ?></option>
-			<?php endforeach; ?>
-		</select>
-		<button type="submit">Apply</button>
-	</form>
-	<?php
-	return ob_get_clean();
 }

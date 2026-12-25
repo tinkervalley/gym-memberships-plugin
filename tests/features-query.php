@@ -19,72 +19,98 @@ define( 'ABSPATH', __DIR__ );
 const GYM_TYPE = 'gym_type';
 const GYM_MEMBERSHIP = 'gym_membership';
 const GYM_AUDIENCE = 'gym_audience';
+const GYM_STRUCTURE_QUERY = 'gym_structure';
 const GYM_FEATURES_QUERY = 'gym_features';
 
 function add_filter( ...$args ) {}
-function add_shortcode( ...$args ) {}
-function is_wp_error( $value ) { return false; }
-function get_term_meta( $id, $key, $single ) {
-	if ( 7 === (int) $id && 'gym_features' === $key ) {
-		return [ [ 'title' => '24-hour access', 'description' => 'Open all day' ] ];
-	}
-	if ( 7 === (int) $id && 'gym_audiences' === $key ) {
-		return [ 3 ];
-	}
-	return [];
+function get_posts( $args ) {
+	$role = $args['meta_query'][0]['value'] ?? '';
+	$parent = (int) ( $args['post_parent'] ?? 0 );
+	return $GLOBALS['gym_posts'][ $role ][ $parent ] ?? [];
 }
-function get_term( $id, $taxonomy = '' ) {
-	if ( 7 !== (int) $id || GYM_TYPE !== $taxonomy ) {
+function get_post_meta( $id, $key, $single ) {
+	return $GLOBALS['meta'][ (int) $id ][ $key ] ?? '';
+}
+function get_post( $id = null ) {
+	if ( null === $id ) {
 		return null;
 	}
-	$term = new WP_Term();
-	$term->term_id = 7;
-	$term->taxonomy = GYM_TYPE;
-	return $term;
+	return $GLOBALS['post_map'][ (int) $id ] ?? null;
 }
-function get_queried_object() { return $GLOBALS['queried'] ?? null; }
-function get_terms( $args ) { return []; }
-function sanitize_title( $value ) { return $value; }
-function wp_unslash( $value ) { return $value; }
-function get_term_by() { return false; }
-function wp_get_object_terms() { return []; }
-function absint( $value ) { return abs( (int) $value ); }
+function get_queried_object() {
+	return $GLOBALS['queried'] ?? null;
+}
 
-class WP_Term {
-	public $term_id;
-	public $taxonomy;
+class WP_Post {
+	public $ID;
+	public $post_type;
+	public $post_parent;
+}
+
+function gym_test_post( $id, $parent ) {
+	$post = new WP_Post();
+	$post->ID = $id;
+	$post->post_type = GYM_MEMBERSHIP;
+	$post->post_parent = $parent;
+	$GLOBALS['post_map'][ $id ] = $post;
+	return $post;
 }
 
 require dirname( __DIR__ ) . '/gym-memberships/queries.php';
 
-	$term = new WP_Term();
-	$term->term_id = 7;
-	$term->taxonomy = GYM_TYPE;
-	$bricks_loop_query = [
-		'outer' => (object) [ 'is_looping' => true, 'loop_object' => $term ],
-		'inner' => (object) [ 'is_looping' => false, 'loop_object' => null ],
-	];
-	$GLOBALS['bricks_current_loop_object'] = null;
+$type = gym_test_post( 10, 0 );
+$audience = gym_test_post( 20, 10 );
+$plan = gym_test_post( 30, 20 );
+$GLOBALS['meta'] = [
+	10 => [ 'gym_role' => 'type', 'gym_features' => [ [ 'title' => '24-hour access', 'description' => 'Open all day' ] ] ],
+	20 => [ 'gym_role' => 'audience' ],
+	30 => [ 'gym_role' => 'plan' ],
+];
+$GLOBALS['gym_posts'] = [
+	'type'     => [ 0 => [ $type ] ],
+	'audience' => [ 10 => [ $audience ] ],
+	'plan'     => [ 20 => [ $plan ] ],
+];
+$GLOBALS['bricks_current_loop_object'] = null;
 
-	$query = (object) [ 'object_type' => GYM_FEATURES_QUERY ];
-	$rows = gym_run_features_query( [ 'untouched' ], $query );
-	if ( 1 !== count( $rows ) || '24-hour access' !== $rows[0]['title'] || 'feature' !== $rows[0]['_gym'] ) {
-		throw new Exception( 'Nested features query missed the parent type' );
-	}
-	if ( [ 'untouched' ] !== gym_run_features_query( [ 'untouched' ], (object) [ 'object_type' => 'post' ] ) ) {
-		throw new Exception( 'Features query changed another query type' );
-	}
+$structure = (object) [ 'object_type' => GYM_STRUCTURE_QUERY ];
+$features = (object) [ 'object_type' => GYM_FEATURES_QUERY ];
+$bricks_loop_query = [];
+$types = gym_run_bricks_query( [ 'untouched' ], $structure );
+if ( [ $type ] !== $types ) {
+	throw new Exception( 'Top-level query did not list types' );
+}
+if ( [ 'untouched' ] !== gym_run_bricks_query( [ 'untouched' ], (object) [ 'object_type' => 'post' ] ) ) {
+	throw new Exception( 'Custom query changed another query type' );
+}
 
-	$bricks_loop_query = [];
-	if ( [] !== gym_run_features_query( [], $query ) ) {
-		throw new Exception( 'Features query returned rows without a type' );
-	}
+$bricks_loop_query = [
+	'outer' => (object) [ 'is_looping' => true, 'loop_object' => $type ],
+	'inner' => (object) [ 'is_looping' => false, 'loop_object' => null ],
+];
+$audiences = gym_run_bricks_query( [], $structure );
+if ( [ $audience ] !== $audiences ) {
+	throw new Exception( 'Type query did not list its audiences' );
+}
 
-	$GLOBALS['queried'] = $term;
-	$archive = gym_run_features_query( [], $query );
-	if ( '24-hour access' !== ( $archive[0]['title'] ?? '' ) ) {
-		throw new Exception( 'Features query missed the queried type' );
-	}
+$bricks_loop_query = [
+	'type'     => (object) [ 'is_looping' => true, 'loop_object' => $type ],
+	'audience' => (object) [ 'is_looping' => true, 'loop_object' => $audience ],
+	'inner'    => (object) [ 'is_looping' => false, 'loop_object' => null ],
+];
+$plans = gym_run_bricks_query( [], $structure );
+if ( [ $plan ] !== $plans ) {
+	throw new Exception( 'Audience query did not list its plans' );
+}
 
-	echo "Features query checks passed.\n";
+$bricks_loop_query = [
+	'type' => (object) [ 'is_looping' => true, 'loop_object' => $plan ],
+	'inner' => (object) [ 'is_looping' => false, 'loop_object' => null ],
+];
+$rows = gym_run_bricks_query( [], $features );
+if ( '24-hour access' !== ( $rows[0]['title'] ?? '' ) ) {
+	throw new Exception( 'Features query did not walk up to the type' );
+}
+
+echo "Hierarchy query checks passed.\n";
 }

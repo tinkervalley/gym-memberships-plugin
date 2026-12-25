@@ -2,7 +2,7 @@
 
 [Download the WordPress ZIP](https://github.com/tinkervalley/gym-memberships-plugin/releases/latest/download/gym-memberships.zip)
 
-A WordPress plugin for membership types, features, offers, and audience-specific prices. Bricks dynamic data tags expose every field. Link an offer to an existing post and query that post in Bricks.
+A WordPress plugin for membership types, audiences, plans, and features. One Bricks query lists types, then the audiences inside a type, then the plans inside an audience. Link a plan to an existing post and query that post in Bricks.
 
 ## Install
 
@@ -10,7 +10,7 @@ Download **gym-memberships.zip** from [Releases](https://github.com/tinkervalley
 
 Sites that already stored content with the earlier `fwm_` post types keep that content. The first load renames those post types, the audience taxonomy, and the plugin's meta keys.
 
-See `gym-memberships/readme.txt` for the membership fields, audience filter, and Bricks tags.
+See `gym-memberships/readme.txt` for the membership screen, fields, and Bricks tags.
 
 ## Publish a version
 

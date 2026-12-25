@@ -75,7 +75,7 @@ for (const picker of document.querySelectorAll(".gym-picker")) {
 				method: "POST",
 				body: new URLSearchParams({
 					action: "gym_find_posts",
-					nonce: gymAdmin.nonce,
+					nonce: gymAdmin.search,
 					search: term,
 					page: String(nextPage),
 				}),
@@ -121,4 +121,90 @@ for (const picker of document.querySelectorAll(".gym-picker")) {
 			find.click();
 		}
 	});
+}
+
+const board = document.querySelector("[data-gym-board]");
+if (board && window.gymAdmin) {
+	const status = board.querySelector("[data-board-status]");
+	const lists = { type: "[data-types]", audience: "[data-audiences]", plan: "[data-plans]" };
+	let saving = false;
+	let saveAgain = false;
+
+	board.addEventListener("pointerdown", (event) => {
+		const handle = event.target.closest("[data-handle]");
+		const item = handle ? handle.closest("[data-drag]") : null;
+		for (const row of board.querySelectorAll("[data-drag]")) row.draggable = false;
+		if (item) item.draggable = true;
+	});
+
+	board.addEventListener("click", (event) => {
+		const trash = event.target.closest("[data-trash]");
+		if (trash && !window.confirm(trash.dataset.trash)) event.preventDefault();
+	});
+
+	board.addEventListener("dragstart", (event) => {
+		const item = event.target.closest("[data-drag]");
+		if (!item) return;
+		item.classList.add("is-dragging");
+		event.dataTransfer.effectAllowed = "move";
+		event.dataTransfer.setData("text/plain", item.dataset.id);
+	});
+
+	board.addEventListener("dragover", (event) => {
+		const item = board.querySelector(".is-dragging");
+		if (!item) return;
+		const list = event.target.closest(lists[item.dataset.role]);
+		if (!list || !board.contains(list)) return;
+		event.preventDefault();
+		const rows = [...list.querySelectorAll(":scope > [data-drag]")].filter((row) => row !== item);
+		const after = rows.find((row) => event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2);
+		list.insertBefore(item, after || null);
+	});
+
+	board.addEventListener("dragend", (event) => {
+		const item = event.target.closest("[data-drag]");
+		if (item) item.classList.remove("is-dragging");
+		for (const row of board.querySelectorAll("[data-drag]")) row.draggable = false;
+		saveTree();
+	});
+
+	function tree() {
+		return [...board.querySelectorAll("[data-types] > [data-role='type']")].map((type) => ({
+			id: type.dataset.id,
+			audiences: [...type.querySelectorAll(":scope > .gym-level > [data-audiences] > [data-role='audience']")].map((audience) => ({
+				id: audience.dataset.id,
+				plans: [...audience.querySelectorAll(":scope > .gym-level > [data-plans] > [data-role='plan']")].map((plan) => plan.dataset.id),
+			})),
+		}));
+	}
+
+	async function saveTree() {
+		if (saving) {
+			saveAgain = true;
+			return;
+		}
+		saving = true;
+		status.textContent = "Saving order…";
+		try {
+			const response = await fetch(gymAdmin.url, {
+				method: "POST",
+				body: new URLSearchParams({
+					action: "gym_save_tree",
+					nonce: gymAdmin.nonce,
+					tree: JSON.stringify(tree()),
+				}),
+			});
+			const result = await response.json();
+			if (!response.ok || !result.success) throw new Error("Save failed");
+			status.textContent = "Order saved.";
+		} catch {
+			status.textContent = "Couldn’t save the order. Reload the page and try again.";
+		} finally {
+			saving = false;
+			if (saveAgain) {
+				saveAgain = false;
+				saveTree();
+			}
+		}
+	}
 }
