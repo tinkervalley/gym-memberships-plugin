@@ -21,6 +21,7 @@ const GYM_MEMBERSHIP = 'gym_membership';
 const GYM_AUDIENCE = 'gym_audience';
 const GYM_STRUCTURE_QUERY = 'gym_structure';
 const GYM_FEATURES_QUERY = 'gym_features';
+const GYM_LINKED_QUERY = 'gym_linked_post';
 
 function add_filter( ...$args ) {}
 function get_posts( $args ) {
@@ -37,6 +38,7 @@ function get_post( $id = null ) {
 	}
 	return $GLOBALS['post_map'][ (int) $id ] ?? null;
 }
+function absint( $value ) { return abs( (int) $value ); }
 function get_queried_object() {
 	return $GLOBALS['queried'] ?? null;
 }
@@ -45,6 +47,7 @@ class WP_Post {
 	public $ID;
 	public $post_type;
 	public $post_parent;
+	public $post_status = 'publish';
 }
 
 function gym_test_post( $id, $parent ) {
@@ -64,7 +67,7 @@ $plan = gym_test_post( 30, 20 );
 $GLOBALS['meta'] = [
 	10 => [ 'gym_role' => 'type', 'gym_features' => [ [ 'title' => '24-hour access', 'description' => 'Open all day' ] ] ],
 	20 => [ 'gym_role' => 'audience' ],
-	30 => [ 'gym_role' => 'plan' ],
+	30 => [ 'gym_role' => 'plan', 'gym_linked_post' => 99 ],
 ];
 $GLOBALS['gym_posts'] = [
 	'type'     => [ 0 => [ $type ] ],
@@ -133,6 +136,21 @@ $every = gym_run_bricks_query( [], (object) [
 ] );
 if ( [ $plan ] !== $current || [ $plan, $other_plan ] !== $every ) {
 	throw new Exception( 'Plan scope did not switch between the current audience and all plans' );
+}
+
+$linked = gym_test_post( 99, 0 );
+$linked->post_status = 'publish';
+$bricks_loop_query = [
+	'plan'  => (object) [ 'is_looping' => true, 'loop_object' => $plan ],
+	'inner' => (object) [ 'is_looping' => false, 'loop_object' => null ],
+];
+$linked_rows = gym_run_bricks_query( [], (object) [ 'object_type' => GYM_LINKED_QUERY ] );
+if ( [ $linked ] !== $linked_rows ) {
+	throw new Exception( 'Linked post query did not return the plan post' );
+}
+$GLOBALS['meta'][30]['gym_linked_post'] = 0;
+if ( [] !== gym_run_bricks_query( [], (object) [ 'object_type' => GYM_LINKED_QUERY ] ) ) {
+	throw new Exception( 'Linked post query returned a post without an ID' );
 }
 
 echo "Hierarchy query checks passed.\n";

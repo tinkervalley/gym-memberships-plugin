@@ -159,6 +159,7 @@ function gym_register_query_types( $options ) {
 	}
 	$options['queryTypes'][ GYM_STRUCTURE_QUERY ] = 'Gym memberships';
 	$options['queryTypes'][ GYM_FEATURES_QUERY ] = 'Membership type features';
+	$options['queryTypes'][ GYM_LINKED_QUERY ] = 'Linked post';
 	return $options;
 }
 
@@ -202,6 +203,9 @@ function gym_run_bricks_query( $results, $query ) {
 	}
 	if ( GYM_FEATURES_QUERY === $object_type ) {
 		return gym_feature_results();
+	}
+	if ( GYM_LINKED_QUERY === $object_type ) {
+		return gym_linked_post_results();
 	}
 	return $results;
 }
@@ -249,6 +253,19 @@ function gym_structure_results( $query ) {
 	return [];
 }
 
+function gym_linked_post_results() {
+	$parent = gym_bricks_parent_membership();
+	if ( ! $parent || 'plan' !== gym_post_role( $parent->ID ) ) {
+		return [];
+	}
+	$linked_id = absint( get_post_meta( $parent->ID, 'gym_linked_post', true ) );
+	$linked = $linked_id ? get_post( $linked_id ) : null;
+	if ( ! $linked instanceof WP_Post || in_array( $linked->post_status, [ 'trash', 'auto-draft' ], true ) ) {
+		return [];
+	}
+	return [ $linked ];
+}
+
 function gym_feature_results() {
 	$type = gym_bricks_context_type();
 	if ( ! $type ) {
@@ -265,7 +282,7 @@ function gym_feature_results() {
 add_filter( 'bricks/query/loop_object', 'gym_prepare_structure_object', 10, 3 );
 function gym_prepare_structure_object( $object, $key, $query ) {
 	$type = is_object( $query ) && isset( $query->object_type ) ? $query->object_type : '';
-	if ( GYM_STRUCTURE_QUERY !== $type || ! $object instanceof WP_Post ) {
+	if ( ! in_array( $type, [ GYM_STRUCTURE_QUERY, GYM_LINKED_QUERY ], true ) || ! $object instanceof WP_Post ) {
 		return $object;
 	}
 	$membership = get_post( $object->ID );
